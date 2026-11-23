@@ -112,6 +112,20 @@ and also files the row in the **NCM Feedback** tab of the program sheet.
 - A member can be pre-filled with
   `feedback.html?memberId=NCM-P2-01&name=Sohel+Razzak&program=NCM+Part+02`.
 
+## The mail banner
+
+Every email the portal sends carries the same branded banner:
+`assets/img/mail-footer.png` (2172 x 724). One file, used in six places:
+
+- the auto-mail banner at the top (`backend/Code.gs` → `DEFAULT_BANNER`)
+- the Mail portal composer and its preview (`assets/app.js`)
+- the footer image at the bottom of every program mail and of the
+  **Scores & results** mail
+- the feedback page mail (`feedback.html`)
+
+To change the banner: replace that one PNG (same name, 2172 x 724) and push
+it. Nothing else has to be touched.
+
 ## The three spreadsheets
 
 | Spreadsheet | ID |

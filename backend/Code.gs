@@ -2452,6 +2452,13 @@ function createAppreciationDocs_(payload) {
 }
 
 /** Email each member their result card */
+/** Escape text before it goes into an email body. */
+function escHtml_(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
 function emailResults(payload) {
   try {
     payload = payload || {};
@@ -2470,8 +2477,19 @@ function emailResults(payload) {
         var doc = rcBuildDoc_(m, month, template);
         var to = m.email || meta.email || "";
         if (!to) { failed++; continue; }
-        GmailApp.sendEmail(to, subject, intro + "\n\n" + doc.getUrl() + "\n\nBest regards,\nMedha Program Management",
-          { name: "Medha Program Management" });
+        var url = doc.getUrl();
+        /* the same branded mail as the program mails: banner on top,
+           the Medha footer image at the bottom */
+        var brandedUrl = "https://medha-program-management.pages.dev/assets/img/mail-footer.png";
+        var bodyHtml =
+          '<p style="margin:0 0 14px;font-size:15px;line-height:1.7;color:#1e1b4b;">' + escHtml_(intro) + "</p>" +
+          '<p style="margin:0 0 12px;font-size:15px;line-height:1.7;color:#1e1b4b;">Your result card is ready:</p>' +
+          '<p style="margin:0 0 6px;"><a href="' + escHtml_(url) + '" target="_blank" style="display:inline-block;background:#5b21b6;color:#ffffff;font-weight:700;text-decoration:none;padding:11px 20px;border-radius:9px;font-size:14px;">Open result card</a></p>' +
+          '<p style="margin:0;font-size:11.5px;color:#94a3b8;word-break:break-all;">' + escHtml_(url) + "</p>" +
+          '<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#1e1b4b;">Best regards,<br />Medha Program Management</p>';
+        var built = buildProgramEmailHtml_(bodyHtml, "previous", "", brandedUrl, null, null, true);
+        GmailApp.sendEmail(to, subject, intro + "\n\n" + url + "\n\nBest regards,\nMedha Program Management",
+          { htmlBody: built.html, name: "Medha Program Management" });
         sent++;
       } catch (e) { failed++; }
     }
