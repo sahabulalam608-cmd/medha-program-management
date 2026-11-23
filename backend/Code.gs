@@ -2478,8 +2478,8 @@ function emailResults(payload) {
         var to = m.email || meta.email || "";
         if (!to) { failed++; continue; }
         var url = doc.getUrl();
-        /* the same branded mail as the program mails: banner on top,
-           the Medha footer image at the bottom */
+        /* the same branded mail as the program mails: banner on top.
+           No footer image here — the banner is enough. */
         var brandedUrl = "https://medha-program-management.pages.dev/assets/img/mail-footer.png";
         var bodyHtml =
           '<p style="margin:0 0 14px;font-size:15px;line-height:1.7;color:#1e1b4b;">' + escHtml_(intro) + "</p>" +
@@ -2487,7 +2487,8 @@ function emailResults(payload) {
           '<p style="margin:0 0 6px;"><a href="' + escHtml_(url) + '" target="_blank" style="display:inline-block;background:#5b21b6;color:#ffffff;font-weight:700;text-decoration:none;padding:11px 20px;border-radius:9px;font-size:14px;">Open result card</a></p>' +
           '<p style="margin:0;font-size:11.5px;color:#94a3b8;word-break:break-all;">' + escHtml_(url) + "</p>" +
           '<p style="margin:18px 0 0;font-size:14px;line-height:1.6;color:#1e1b4b;">Best regards,<br />Medha Program Management</p>';
-        var built = buildProgramEmailHtml_(bodyHtml, "previous", "", brandedUrl, null, null, true);
+        /* banner on top, no footer image at the bottom */
+        var built = buildProgramEmailHtml_(bodyHtml, "previous", "", "", null, null, true);
         GmailApp.sendEmail(to, subject, intro + "\n\n" + url + "\n\nBest regards,\nMedha Program Management",
           { htmlBody: built.html, name: "Medha Program Management" });
         sent++;
