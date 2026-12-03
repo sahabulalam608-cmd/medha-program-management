@@ -4788,10 +4788,24 @@ const Api = (() => {
 
 
     /* ---------- Assessment survey (member fill-up form) ---------- */
+    /* the backend (action "getSurveyRows") is the normal way in.
+       Until that action is deployed, the same three tabs are read
+       straight from the sheet so the Survey page still works. */
     getSurveyRows: async () => {
-      if (!getBackendUrl()) return { success: true, rows: [], count: 0, tabs: [] };
-      try { return await backendCall("getSurveyRows", {}, 45000); }
-      catch (e) { return { success: false, rows: [], count: 0, message: (e && e.message) || String(e) }; }
+      if (getBackendUrl()) {
+        try {
+          const r = await backendCall("getSurveyRows", {}, 45000);
+          if (r && r.success !== false) return r;
+        } catch (e) { /* backend not ready — the sheet reader takes over */ }
+      }
+      try {
+        if (typeof Survey !== "undefined" && Survey && typeof Survey.read === "function") {
+          return await Survey.read();
+        }
+        return { success: true, rows: [], count: 0, tabs: [] };
+      } catch (e) {
+        return { success: false, rows: [], count: 0, message: (e && e.message) || String(e) };
+      }
     },
 
     /* ---------- Settings / admin password gate ---------- */
