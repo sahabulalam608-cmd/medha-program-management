@@ -11,7 +11,7 @@ A static website that reads and writes the program's Google Sheets.
 
 | Path | What it is |
 |---|---|
-| `index.html` | The portal shell (all 14 pages) |
+| `index.html` | The portal shell (all 15 pages) |
 | `guide.html` | The step-by-step guide (hosting + backend) |
 | `assets/` | Scripts, styles and images |
 | `assets/vendor/docx.min.js` | Used to build the Word result cards |
@@ -60,6 +60,26 @@ them.
 
 **Medha Support** keeps its own page inside the portal — the launcher, the
 inline frame and the native ticket list.
+
+## The Assessment Survey page
+
+The **Survey** page shows what the members filled in themselves in the
+Assessment Survey form. It reads three tabs of the program sheet —
+**Assessment Survey**, **NCM Part-1** and **NCM Part-2** — and puts them in
+one table.
+
+- every submission: name, NCM ID, program, district, the four phase
+  percentages, the overall average and how many benefits were received
+- **search** by name, NCM ID, phone or district, and filter by program
+  (Part 1 / Part 2) or by progress (80%+, 40–79%, below 40%, missing a
+  benefit)
+- click any row to open the full answer: every phase, the reason behind each
+  answer, the uploaded files, the Google Drive links and the benefits
+- **Export** downloads the list as a CSV file
+
+The page is read-only — it never writes to the sheet. It needs the new
+`getSurveyRows` action in the backend (`backend/Code.gs`), so redeploy the
+Apps Script once (see the steps below).
 
 ## The Appreciation page
 
@@ -161,3 +181,18 @@ Content-Security-Policy and the other standard security headers.
 The site is read-only until the Apps Script backend is connected
 (site → `…` → `2026` → **Connect backend**). The backend runs as the sheet
 owner, so no sheet needs to be made public.
+
+## Updating the Apps Script backend
+
+`backend/Code.gs` is the whole backend. Whenever it changes, the live
+backend has to be told about it:
+
+1. Open the Apps Script project of the portal backend.
+2. Replace the whole `Code.gs` with the file from `backend/Code.gs`.
+3. Press **Save**, then **Deploy** → **Manage deployments** → the pencil
+   icon → **Version: New version** → **Deploy**.
+4. The web app URL stays the same — nothing has to be changed in the site.
+
+A *new version* is needed; editing and pressing **Save** alone is not enough,
+because the old version keeps serving the site. The new **Survey** page
+needs the `getSurveyRows` action this way.
