@@ -4556,6 +4556,12 @@ const Api = (() => {
           sub: "Members NCM-P1 / P2 · EmailLog · Settings",
           url: "https://docs.google.com/spreadsheets/d/1f1lPFlXA8tRXtg5GfyetufaUYHYnZPn9AfCHiOwZwII/edit?gid=1040274874#gid=1040274874",
         },
+        {
+          id: "assessment-survey",
+          label: "Assessment Survey sheet",
+          sub: "Member fill-up · NCM Part-1 / Part-2 tabs",
+          url: "https://docs.google.com/spreadsheets/d/1f1lPFlXA8tRXtg5GfyetufaUYHYnZPn9AfCHiOwZwII/edit?gid=734694469#gid=734694469",
+        },
       ];
       let hidden = [];
       try { hidden = JSON.parse(localStorage.getItem("mpm.sheets.hidden") || "[]") || []; } catch (e) {}
@@ -4579,6 +4585,12 @@ const Api = (() => {
         label: "Medha Program sheet",
         sub: "Members NCM-P1 / P2 · EmailLog · Settings",
         url: "https://docs.google.com/spreadsheets/d/1f1lPFlXA8tRXtg5GfyetufaUYHYnZPn9AfCHiOwZwII/edit?gid=1040274874#gid=1040274874",
+      },
+      {
+        id: "assessment-survey",
+        label: "Assessment Survey sheet",
+        sub: "Member fill-up · NCM Part-1 / Part-2 tabs",
+        url: "https://docs.google.com/spreadsheets/d/1f1lPFlXA8tRXtg5GfyetufaUYHYnZPn9AfCHiOwZwII/edit?gid=734694469#gid=734694469",
       },
     ]),
     hideSheetLink: (id) => {
@@ -4772,6 +4784,14 @@ const Api = (() => {
       if (!getBackendUrl()) return { success: true, rows: [] };
       try { return await backendCall("getResults", {}); }
       catch { return { success: true, rows: [] }; }
+    },
+
+
+    /* ---------- Assessment survey (member fill-up form) ---------- */
+    getSurveyRows: async () => {
+      if (!getBackendUrl()) return { success: true, rows: [], count: 0, tabs: [] };
+      try { return await backendCall("getSurveyRows", {}, 45000); }
+      catch (e) { return { success: false, rows: [], count: 0, message: (e && e.message) || String(e) }; }
     },
 
     /* ---------- Settings / admin password gate ---------- */
