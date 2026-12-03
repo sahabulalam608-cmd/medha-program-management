@@ -184,11 +184,19 @@ owner, so no sheet needs to be made public.
 
 ## Updating the Apps Script backend
 
-`backend/Code.gs` is the whole backend. Whenever it changes, the live
-backend has to be told about it:
+There are **two separate Apps Script projects**, and their code must not be
+mixed. See `backend/READ-ME-FIRST.txt` for the full guide.
 
-1. Open the Apps Script project of the portal backend.
-2. Replace the whole `Code.gs` with the file from `backend/Code.gs`.
+| File | Goes into which project |
+|---|---|
+| `backend/Code.gs` | the **portal** backend (the one the site calls for members, files, support) |
+| `backend/Code-Assessment-with-Survey.gs` | the **Assessment form / Applications** backend (your own uploaded script + the new survey reader) |
+| `backend/SURVEY-PATCH.gs` | just the survey reader — paste it into a live script without touching anything else |
+
+Whenever the backend changes, the live script has to be told about it:
+
+1. Open the Apps Script project.
+2. Replace the whole `Code.gs` with the file from `backend/`.
 3. Press **Save**, then **Deploy** → **Manage deployments** → the pencil
    icon → **Version: New version** → **Deploy**.
 4. The web app URL stays the same — nothing has to be changed in the site.
