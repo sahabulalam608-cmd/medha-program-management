@@ -1,10 +1,12 @@
 /* === Medha Program Management — main app === */
+window.__MPM_BUILD = "mpm-v73";
 
 const App = (() => {
   const VIEWS = {
     overview: { title: "Overview" },
     batches: { title: "Batches" },
     members: { title: "Members" },
+    survey: { title: "Assessment survey" },
     payments: { title: "Payments" },
     agreements: { title: "Agreements" },
     classes: { title: "Classes & attendance" },
@@ -932,6 +934,9 @@ const App = (() => {
   const bindKeyboard = () => {
     document.addEventListener("keydown", (e) => {
       if (e.target.matches("input, textarea, select, [contenteditable]")) return;
+      /* a dropdown that is open sends the key to the popup, not to the select */
+      const ae = document.activeElement;
+      if (ae && ae.tagName === "SELECT") return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "g" || e.key === "G") {
         setView("overview"); // g for go / overview
@@ -1071,6 +1076,9 @@ const App = (() => {
     const paintNow = (data) => {
       state.data = data;
       window.__mpmAll = data._all || [];
+      /* another view was opened while this one was still loading its data —
+         never paint the old view over the new one */
+      if (state.view !== view) return;
       render(view, data);
       if (view === "classes" || view === "scores") bindSheetKeys(els.content);
       requestAnimationFrame(() => restoreScroll(view));
@@ -1101,7 +1109,7 @@ const App = (() => {
       paintNow(data);
       Api.getNcmMaster().then(m => { state.master = m; refreshOpenDrawer(); }).catch(() => {});
     } catch (err) {
-      renderError(err);
+      if (state.view === view) renderError(err);
     }
   };
 
@@ -1150,6 +1158,7 @@ const App = (() => {
       case "overview": renderOverview(data, stats, head); break;
       case "batches": renderBatches(data, stats, head); break;
       case "members": renderMembers(data, head); break;
+      case "survey": renderSurvey(data, head); return;
       case "payments": renderPayments(data, head); return;
       case "agreements": renderAgreements(data, head); return;
       case "classes": setTimeout(() => bindSheetKeys(els.content), 0); renderClasses(data, head); return;
@@ -1632,6 +1641,291 @@ const App = (() => {
     if (d) d.remove();
   };
 
+
+
+  /* ================= ASSESSMENT SURVEY (member fill-up) ================= */
+  const surveyChip = (value) => {
+    const v = String(value || "").trim();
+    if (!v) return `<span style="color:#cbd5e1;font-weight:700;">—</span>`;
+    const cls = v === "Yes" ? "sent" : (v === "Partially" ? "pending" : "empty");
+    return `<span class="chip ${cls}"><span class="chip-dot"></span>${escapeHtml(v)}</span>`;
+  };
+
+  const surveyBenChip = (st) => {
+    if (!st) return `<span style="color:#cbd5e1;">—</span>`;
+    const cls = st === "Yes" ? "sent" : (st === "Partial" ? "pending" : "empty");
+    return `<span class="chip ${cls}"><span class="chip-dot"></span>${escapeHtml(st)}</span>`;
+  };
+
+  const surveyPct = (pct) => {
+    const v = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    const color = v >= 80 ? "#047857" : (v >= 40 ? "#b45309" : "#dc2626");
+    return `<div style="min-width:72px;">
+      <div style="font-size:11.5px;font-weight:800;color:var(--text-muted);margin-bottom:4px;">${v}%</div>
+      <div class="progress"><div class="progress-bar" style="width:${v}%;background:${color};"></div></div>
+    </div>`;
+  };
+
+  const surveyDate = (s) => {
+    const str = String(s || "").trim();
+    if (!str) return "";
+    const m = str.match(/^(\d{1,2})-(\d{1,2})-(\d{4})[ ,]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?/);
+    if (!m) return str;
+    const mo = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][parseInt(m[2], 10) - 1] || "";
+    let hh = parseInt(m[4], 10);
+    const ap = String(m[7] || "").toLowerCase();
+    if (ap === "pm" && hh < 12) hh += 12;
+    if (ap === "am" && hh === 12) hh = 0;
+    const ampm = hh >= 12 ? "PM" : "AM";
+    let h12 = hh % 12; if (h12 === 0) h12 = 12;
+    return m[1] + " " + mo + " " + m[3] + ", " + String(h12).padStart(2, "0") + ":" + m[5] + " " + ampm;
+  };
+  const surveyKey = (r, i) => (r.ncmId || r.courseEmail || "row") + "|" + (r.submittedAt || i);
+
+  const renderSurvey = async (data, head) => {
+    const res = await Api.getSurveyRows();
+    if (!res || res.success === false) {
+      els.content.innerHTML = `<div class="empty-state"><div class="ico">⚠</div>
+        <h3>Couldn't load the survey data</h3>
+        <p>${escapeHtml((res && res.message) || "The backend did not answer.")}</p></div>`;
+      return;
+    }
+    const rows = (res.rows || []).map((r, i) => Object.assign({}, r, { __key: surveyKey(r, i) }));
+    state.surveyRows = rows;
+
+    const p1 = rows.filter(r => /P1|Part-?1/i.test(r.program || "")).length;
+    const p2 = rows.filter(r => /P2|Part-?2/i.test(r.program || "")).length;
+    const avg = rows.length ? Math.round(rows.reduce((s, r) => s + (Number(r.overallPct) || 0), 0) / rows.length) : 0;
+    const need = rows.filter(r => (Number(r.overallPct) || 0) < 50 || (r.benefits || []).some(b => b.state === "No")).length;
+    const benGot = (r) => (r.benefits || []).filter(b => b.state === "Yes").length;
+    const benAll = (r) => (r.benefits || []).length;
+
+    els.content.innerHTML = `${head("Assessment survey", "What the members filled in themselves — progress, benefits and evidence")}
+
+      <div class="stats">
+        <div class="stat"><div><div class="stat-label">Submitted</div><div class="stat-value">${rows.length}</div><div class="stat-meta">${escapeHtml((res.tabs || []).join(" · "))}</div></div><span class="stat-ico purple">📝</span></div>
+        <div class="stat"><div><div class="stat-label">NCM Part 1</div><div class="stat-value">${p1}</div><div class="stat-meta">of ${rows.length}</div></div><span class="stat-ico" style="background:#dbeafe;color:#1d4ed8;">1️⃣</span></div>
+        <div class="stat"><div><div class="stat-label">NCM Part 2</div><div class="stat-value">${p2}</div><div class="stat-meta">of ${rows.length}</div></div><span class="stat-ico" style="background:#fef3c7;color:#b45309;">2️⃣</span></div>
+        <div class="stat"><div><div class="stat-label">Average progress</div><div class="stat-value">${avg}%</div><div class="stat-meta">across the four phases</div></div><span class="stat-ico green">📈</span></div>
+        <div class="stat"><div><div class="stat-label">Needs follow-up</div><div class="stat-value">${need}</div><div class="stat-meta">under 50% or a benefit missing</div></div><span class="stat-ico" style="background:#fee2e2;color:#dc2626;">⚠️</span></div>
+      </div>
+
+      <div class="toolbar">
+        <input type="search" id="surSearch" placeholder="Search name, email, NCM ID, phone, district" />
+        <select id="surProgram">
+          <option value="all">All programs</option>
+          <option value="p1">NCM Part 1</option>
+          <option value="p2">NCM Part 2</option>
+        </select>
+        <select id="surState">
+          <option value="all">Any progress</option>
+          <option value="high">80% and above</option>
+          <option value="mid">40% – 79%</option>
+          <option value="low">Below 40%</option>
+          <option value="miss">Missing a benefit</option>
+        </select>
+        <button class="btn-ghost" id="surRefresh" title="Read the sheet again">↻ Refresh</button>
+        <span style="margin-left:auto;display:inline-flex;align-items:center;gap:10px;flex-shrink:0;">
+          <span class="count" id="surCount"></span>
+          <button type="button" class="btn-ghost" id="surExport" style="padding:5px 12px;font-size:12.5px;border-radius:8px;border:1px solid #e9e5ff;background:#faf9ff;color:#4c1d95;font-weight:600;">Export</button>
+        </span>
+      </div>
+
+      <div class="panel" style="padding:0;overflow:hidden;">
+        <div style="overflow-x:auto;max-height:64vh;">
+          <table class="tbl" id="surTable">
+            <thead><tr>
+              <th style="width:46px;">#</th>
+              <th>NCM ID</th>
+              <th>Name</th>
+              <th>Program</th>
+              <th>District</th>
+              <th>P1</th><th>P2</th><th>P3</th><th>P4</th>
+              <th>Overall</th>
+              <th>Benefits</th>
+              <th>Submitted</th>
+            </tr></thead>
+            <tbody id="surBody"></tbody>
+          </table>
+        </div>
+      </div>
+      <p style="margin-top:10px;font-size:12px;color:var(--text-muted);">
+        💡 Read-only mirror of the “Assessment Survey”, “NCM Part-1” and “NCM Part-2” tabs. Click any row for the full answer, reasons, files and links.
+      </p>`;
+
+    const paint = () => {
+      const q = (document.getElementById("surSearch")?.value || "").trim().toLowerCase();
+      const pf = document.getElementById("surProgram")?.value || "all";
+      const st = document.getElementById("surState")?.value || "all";
+      const list = rows.filter(r => {
+        if (pf === "p1" && !/P1|Part-?1/i.test(r.program || "")) return false;
+        if (pf === "p2" && !/P2|Part-?2/i.test(r.program || "")) return false;
+        const pct = Number(r.overallPct) || 0;
+        if (st === "high" && pct < 80) return false;
+        if (st === "mid" && (pct < 40 || pct >= 80)) return false;
+        if (st === "low" && pct >= 40) return false;
+        if (st === "miss" && !(r.benefits || []).some(b => b.state === "No")) return false;
+        if (!q) return true;
+        const hay = [r.name, r.ncmId, r.courseEmail, r.medhaEmail, r.mobile, r.whatsapp, r.district, r.business, r.product].join(" ").toLowerCase();
+        return hay.indexOf(q) >= 0;
+      });
+      document.getElementById("surCount").textContent = list.length + " of " + rows.length + " submissions";
+      const body = document.getElementById("surBody");
+      body.innerHTML = list.map((r, i) => `<tr data-key="${escapeHtml(r.__key)}" style="cursor:pointer;">
+        <td style="color:var(--text-muted);font-weight:600;">${i + 1}</td>
+        <td class="id-cell">${escapeHtml(r.ncmId || "—")}</td>
+        <td class="name-cell">${escapeHtml(r.name || "—")}<div style="font-size:11.5px;color:var(--text-muted);font-weight:500;">${escapeHtml(r.mobile || r.courseEmail || "")}</div></td>
+        <td><span class="chip"><span class="chip-dot" style="background:${/P1|Part-?1/i.test(r.program || "") ? "#2563eb" : "#f59e0b"};"></span>${escapeHtml(r.program || "—")}</span></td>
+        <td style="font-size:12px;color:var(--text-muted);">${escapeHtml(r.district || "—")}</td>
+        <td>${surveyPct((r.phases && r.phases.p1 || {}).pct)}</td>
+        <td>${surveyPct((r.phases && r.phases.p2 || {}).pct)}</td>
+        <td>${surveyPct((r.phases && r.phases.p3 || {}).pct)}</td>
+        <td>${surveyPct((r.phases && r.phases.p4 || {}).pct)}</td>
+        <td>${surveyPct(r.overallPct)}</td>
+        <td style="font-size:12px;color:var(--text-muted);white-space:nowrap;">${benGot(r)}/${benAll(r)} received</td>
+        <td style="font-size:12px;color:var(--text-muted);white-space:nowrap;">${escapeHtml(r.submittedAt ? surveyDate(r.submittedAt) : "—")}</td>
+      </tr>`).join("") || `<tr><td colspan="12" style="text-align:center;padding:30px;color:var(--text-muted);">No survey submission matches your filters</td></tr>`;
+
+      body.querySelectorAll("tr[data-key]").forEach(tr => {
+        tr.addEventListener("click", () => openSurveyDrawer(tr.dataset.key));
+      });
+    };
+
+    document.getElementById("surSearch")?.addEventListener("input", paint);
+    document.getElementById("surProgram")?.addEventListener("change", paint);
+    document.getElementById("surState")?.addEventListener("change", paint);
+    document.getElementById("surRefresh")?.addEventListener("click", async () => {
+      const btn = document.getElementById("surRefresh");
+      const orig = btn.innerHTML;
+      btn.innerHTML = '<span class="spinner"></span> Reading sheet…';
+      btn.disabled = true;
+      try { await renderSurvey(data, head); }
+      finally { if (btn) { btn.innerHTML = orig; btn.disabled = false; } }
+    });
+    document.getElementById("surExport")?.addEventListener("click", () => {
+      const head2 = ["NCM ID", "Name", "Program", "District", "Mobile", "Overall %", "P1 %", "P2 %", "P3 %", "P4 %", "Benefits received", "Submitted At"];
+      const lines = [head2.join(",")].concat(rows.map(r => [
+        r.ncmId, r.name, r.program, r.district, r.mobile, r.overallPct,
+        (r.phases && r.phases.p1 || {}).pct, (r.phases && r.phases.p2 || {}).pct,
+        (r.phases && r.phases.p3 || {}).pct, (r.phases && r.phases.p4 || {}).pct,
+        benGot(r) + "/" + benAll(r), r.submittedAt
+      ].map(v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"').join(",")));
+      const blob = new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "assessment-survey.csv";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    });
+
+    paint();
+  };
+
+  const openSurveyDrawer = (key) => {
+    const r = (state.surveyRows || []).find(x => x.__key === key);
+    if (!r) return;
+    const info = (label, value, href) => `<div style="padding:8px 0;border-bottom:1px solid var(--border);">
+      <div style="font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim);">${escapeHtml(label)}</div>
+      <div style="font-size:13.5px;color:var(--text);margin-top:2px;word-break:break-word;">${href
+        ? '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">' + escapeHtml(value || "—") + '</a>'
+        : escapeHtml(value || "—")}</div>
+    </div>`;
+
+    const phaseBlock = (p) => {
+      if (!p) return "";
+      const items = (p.items || []).map(it => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);">
+        <span style="font-size:13px;color:var(--text);">${escapeHtml(it.label)}</span>${surveyChip(it.value)}
+      </div>`).join("");
+      const reasons = (p.reasons || []).map(x => `<div style="padding:8px 10px;margin-top:8px;border-radius:9px;background:#fff7ed;border:1px solid #fed7aa;font-size:12.5px;color:#7c2d12;">
+        <b>${escapeHtml(x.label || "Reason")}${x.status ? " (" + escapeHtml(x.status) + ")" : ""}</b><br>${escapeHtml(x.text)}
+      </div>`).join("");
+      const files = (p.files || []).map(f => `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--primary);font-weight:600;">
+        <span>📎 ${escapeHtml(f.name || "Work file")}</span><span style="color:var(--text-muted);font-weight:500;">${escapeHtml(f.size || "")}</span>
+      </a>`).join("");
+      const links = (p.links || []).map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--primary);font-weight:600;">
+        <span>🔗 ${escapeHtml(l.url.length > 40 ? l.url.slice(0, 40) + "…" : l.url)}</span><span style="color:var(--text-muted);font-weight:500;">${escapeHtml(l.access || "")}</span>
+      </a>`).join("");
+      return `<div style="margin-top:18px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <div style="font-size:12.5px;font-weight:800;color:var(--text);">${escapeHtml(p.title)}</div>
+          <div style="font-size:12px;font-weight:800;color:var(--text-muted);">${Number(p.pct) || 0}%</div>
+        </div>
+        <div class="progress" style="margin:6px 0 4px;"><div class="progress-bar" style="width:${Math.min(100, Number(p.pct) || 0)}%;"></div></div>
+        ${items}${reasons}${files}${links}
+        ${p.note ? '<div style="margin-top:8px;font-size:12.5px;color:var(--text-muted);"><b>Note:</b> ' + escapeHtml(p.note) + '</div>' : ""}
+      </div>`;
+    };
+
+    const benefits = (r.benefits || []).map(b => `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
+      <span style="font-size:12.5px;color:var(--text);">${escapeHtml(b.label)}<div style="font-size:11px;color:var(--text-dim);font-weight:600;">${escapeHtml(b.tag)}</div></span>
+      <span style="white-space:nowrap;">${surveyBenChip(b.state)}<div style="font-size:11px;color:var(--text-muted);text-align:right;">${escapeHtml(b.value)}</div></span>
+    </div>`).join("");
+
+    const benReasons = (r.benefitReasons || []).map(x => `<div style="padding:8px 10px;margin-top:8px;border-radius:9px;background:#fff7ed;border:1px solid #fed7aa;font-size:12.5px;color:#7c2d12;">
+      <b>${escapeHtml(x.key || "Benefit")}</b><br>${escapeHtml(x.text)}
+    </div>`).join("");
+
+    els.content.insertAdjacentHTML("beforeend", `<div class="drawer-overlay" id="surveyDrawer">
+      <aside class="drawer">
+        <header class="drawer-head">
+          <div>
+            <div style="font-size:16px;font-weight:800;">${escapeHtml(r.name || "—")}</div>
+            <div class="id-cell" style="margin-top:2px;">${escapeHtml(r.ncmId || "")}</div>
+          </div>
+          <button class="cd-close" id="surveyDrawerClose" aria-label="Close">×</button>
+        </header>
+        <div class="drawer-body">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px;">
+            <span class="chip"><span class="chip-dot" style="background:${/P1|Part-?1/i.test(r.program || "") ? "#2563eb" : "#f59e0b"};"></span>${escapeHtml(r.program || "—")}</span>
+            <span class="chip sent"><span class="chip-dot"></span>Overall ${Number(r.overallPct) || 0}%</span>
+            ${r.language ? '<span class="chip empty"><span class="chip-dot"></span>' + escapeHtml(r.language) + '</span>' : ""}
+            ${r.emailStatus ? '<span class="chip ' + (/sent/i.test(r.emailStatus) ? "sent" : "pending") + '"><span class="chip-dot"></span>Mail ' + escapeHtml(r.emailStatus) + '</span>' : ""}
+          </div>
+
+          <div style="margin-top:10px;">
+            ${info("Gender", r.gender)}
+            ${info("Course mail", r.courseEmail, r.courseEmail ? "mailto:" + r.courseEmail : "")}
+            ${info("Medha access mail", r.medhaEmail, r.medhaEmail ? "mailto:" + r.medhaEmail : "")}
+            ${info("Mobile", r.mobile)}
+            ${info("WhatsApp", r.whatsapp)}
+            ${info("Address", [r.roadHouse, r.villageArea, r.thanaUpazila, r.district].filter(Boolean).join(", "))}
+            ${info("Facebook", r.facebook, r.facebook)}
+            ${info("Facebook page", r.facebookPage, r.facebookPage)}
+            ${info("Business / brand", r.business)}
+            ${info("Domain", r.domain, r.domain)}
+            ${info("Niche", r.niche)}
+            ${info("Product / service", r.product)}
+            ${info("Self rating", r.rating)}
+            ${info("Biggest challenge", r.challenge)}
+            ${info("How solved", r.solution)}
+            ${r.pdfUrl ? info("Member PDF", r.pdfName || "Download", r.pdfUrl) : ""}
+          </div>
+
+          ${phaseBlock(r.phases && r.phases.p1)}
+          ${phaseBlock(r.phases && r.phases.p2)}
+          ${phaseBlock(r.phases && r.phases.p3)}
+          ${phaseBlock(r.phases && r.phases.p4)}
+
+          <div style="margin-top:20px;">
+            <div style="font-size:12.5px;font-weight:800;color:var(--text);">Benefits received</div>
+            ${benefits || '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No benefit answers</div>'}
+            ${benReasons}
+          </div>
+
+          ${r.adminNotes ? '<div style="margin-top:16px;padding:10px 12px;border-radius:9px;background:#f5f3ff;border:1px solid #e9e5ff;font-size:12.5px;color:#4c1d95;"><b>Admin note:</b> ' + escapeHtml(r.adminNotes) + '</div>' : ""}
+          ${r.emailError ? '<div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:#fef2f2;border:1px solid #fecaca;font-size:12.5px;color:#7f1d1d;"><b>Mail error:</b> ' + escapeHtml(r.emailError) + '</div>' : ""}
+        </div>
+      </aside>
+    </div>`);
+
+    const overlay = document.getElementById("surveyDrawer");
+    const close = () => { if (overlay) overlay.remove(); };
+    document.getElementById("surveyDrawerClose")?.addEventListener("click", close);
+    overlay?.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    document.addEventListener("keydown", function onKey(e) {
+      if (e.key === "Escape") { close(); document.removeEventListener("keydown", onKey); }
+    });
+  };
 
   /* ================= AGREEMENTS (participation agreement register) ================= */
   const AGREEMENT_STATUSES = ["Pending", "Signed", "Declined", "Not required"];
