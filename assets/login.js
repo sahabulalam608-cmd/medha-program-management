@@ -10,6 +10,8 @@ const AUTH_USERS = [
 const SESSION_KEY = "mpm.session";
 /* when the tab was last hidden — tells a browser restart from a normal reload */
 const HIDDEN_AT_KEY = "mpm.hiddenAt";
+/* when the page was last there — a browser that was off for a while signs out */
+const LEFT_AT_KEY = "mpm.leftAt";
 /* The site sign-in can be remembered in this browser. The vault code (2026)
    is never written anywhere — it is not stored, not cached, never asked for. */
 const REMEMBER_KEY = "mpm.remember";
@@ -35,20 +37,30 @@ const Login = (() => {
     /* purge old persistent sessions so a closed browser never stays logged in */
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
 
-    /* Chrome can restore a closed tab with its sessionStorage still in place —
-       that would leave the portal open on a shared computer. If the page was
-       gone for more than a moment, drop the session and ask to sign in again.
-       A normal reload (page back in under 20 seconds) keeps the session. */
+    /* A closed browser - or a laptop that was switched off - must never
+       leave the portal open. Chrome can bring a closed tab back with its
+       sessionStorage still in place, so we look at three signals:
+         - did the page unload cleanly? (no = the browser was killed / off)
+         - was the page opened fresh instead of reloaded? (restored tab)
+         - how long was the browser gone?
+       A normal reload keeps the session. Everything else signs out. */
     try {
-      const hiddenAt = Number(sessionStorage.getItem(HIDDEN_AT_KEY) || 0);
-      if (hiddenAt && (Date.now() - hiddenAt) > 20000) {
-        sessionStorage.removeItem(SESSION_KEY);
+      const nav = (performance.getEntriesByType("navigation")[0] || {}).type || "";
+      const leftCleanly = sessionStorage.getItem(HIDDEN_AT_KEY) === "1";
+      const gone = Date.now() - Number(sessionStorage.getItem(LEFT_AT_KEY) || 0);
+      if (readSession()) {
+        const keep = leftCleanly && nav === "reload" && gone < 20000;
+        if (!keep) sessionStorage.removeItem(SESSION_KEY);
       }
       sessionStorage.removeItem(HIDDEN_AT_KEY);
+      sessionStorage.removeItem(LEFT_AT_KEY);
     } catch (e) {}
-    /* remember when the page went away, so we can tell a restart from a reload */
+    /* remember that the page went away, and when it did */
     window.addEventListener("pagehide", () => {
-      try { sessionStorage.setItem(HIDDEN_AT_KEY, String(Date.now())); } catch (e) {}
+      try {
+        sessionStorage.setItem(HIDDEN_AT_KEY, "1");
+        sessionStorage.setItem(LEFT_AT_KEY, String(Date.now()));
+      } catch (e) {}
     });
 
     // already signed in? (this tab only — sessionStorage)
