@@ -790,7 +790,8 @@ const App = (() => {
     });
     menu.querySelector("#amPublishGuide").addEventListener("click", () => {
       menu.remove();
-      window.location.href = "guide.html";
+      /* new tab: the portal tab keeps its session and stays open behind */
+      try { window.open("guide.html", "_blank", "noopener"); } catch (e) { window.location.href = "guide.html"; }
     });
     /* ---- the files list, filled in as soon as the menu opens ---- */
     /* the spreadsheets from the Files page */
@@ -1482,13 +1483,72 @@ const App = (() => {
     return `<span class="chip empty"><span class="chip-dot"></span>Not paid</span>`;
   };
 
+  /* --- iOS style sheet: member and survey details open in a centred sheet
+     (a bottom sheet on a phone) instead of the old side drawer --- */
+  const IosSheet = {
+    open(opts) {
+      const id = opts.id || "iosSheet";
+      const old = document.getElementById(id);
+      if (old) old.remove();
+      const oldScrim = document.getElementById(id + "Scrim");
+      if (oldScrim) oldScrim.remove();
+
+      const scrim = document.createElement("div");
+      scrim.className = "ios-scrim";
+      scrim.id = id + "Scrim";
+      const sheet = document.createElement("div");
+      sheet.className = "ios-sheet";
+      sheet.id = id;
+      const active = opts.activeTab || (opts.tabs && opts.tabs[0] ? opts.tabs[0].id : "");
+      const tabHtml = opts.tabs ? '<div class="ios-tabs">' + opts.tabs.map(t =>
+        '<button class="ios-tab' + (t.id === active ? " on" : "") + '" data-tab="' + t.id + '">' + escapeHtml(t.label) + "</button>"
+      ).join("") + "</div>" : "";
+      sheet.innerHTML =
+        '<div class="ios-grabber"></div>' +
+        '<div class="ios-head"><div><div class="t">' + escapeHtml(opts.title || "") + "</div>" +
+        '<div class="s">' + escapeHtml(opts.sub || "") + "</div></div>" +
+        '<button class="ios-close" aria-label="Close">&times;</button></div>' +
+        (opts.pills ? '<div class="ios-pills">' + opts.pills + "</div>" : "") +
+        tabHtml +
+        '<div class="ios-body"></div>';
+      document.body.appendChild(scrim);
+      document.body.appendChild(sheet);
+
+      const body = sheet.querySelector(".ios-body");
+      const api = {
+        sheet: sheet,
+        setBody: (html) => { body.innerHTML = html; },
+        close: () => {
+          scrim.classList.remove("on");
+          sheet.classList.remove("on");
+          setTimeout(() => { scrim.remove(); sheet.remove(); }, 320);
+          document.removeEventListener("keydown", onKey);
+        }
+      };
+      const onKey = (e) => { if (e.key === "Escape") api.close(); };
+      document.addEventListener("keydown", onKey);
+      scrim.addEventListener("click", () => api.close());
+      sheet.querySelector(".ios-close").addEventListener("click", () => api.close());
+      sheet.querySelectorAll(".ios-tab").forEach(t => {
+        t.addEventListener("click", () => {
+          sheet.querySelectorAll(".ios-tab").forEach(x => x.classList.remove("on"));
+          t.classList.add("on");
+          api.setBody(opts.render ? opts.render(t.dataset.tab) : "");
+          if (opts.onTab) opts.onTab(t.dataset.tab);
+        });
+      });
+      api.setBody(opts.render ? opts.render(active) : "");
+      requestAnimationFrame(() => { scrim.classList.add("on"); sheet.classList.add("on"); });
+      return api;
+    }
+  };
   /* --- Member detail drawer --- */
   const openMemberDrawer = (memberId) => {
     const m = (window.__mpmAll || []).find(x => x.memberId === memberId);
     if (!m) return;
     state.openMember = memberId;
     /* Part-1 NCM Master (by id). For Part-2 most fields live on the member row
-       from Batch-01 Master File — match Part-1 master only as a fallback. */
+       from Batch-01 Master File - match Part-1 master only as a fallback. */
     let prof = (state.master || []).find(x => x.memberId === memberId) || {};
     if (!prof.phone && !prof.programEmail && (state.master || []).length) {
       const byMail = (state.master || []).find(x => m.email && x.programEmail &&
@@ -1511,89 +1571,70 @@ const App = (() => {
     };
     let track = findTrack(state.tracker || []);
 
-    const info = (label, value, href, icon) => `
-      <div style="padding:8px 0;border-bottom:1px solid var(--border);">
-        <div style="font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim);">${label}</div>
-        <div style="font-size:13.5px;color:var(--text);margin-top:2px;${href ? "" : "word-break:break-word;"}">
-          ${icon ? `<img class="fb-badge" src="${icon}" alt="" /> ` : ""}${href ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">${escapeHtml(value)}</a>` : escapeHtml(value || "—")}
-        </div>
-      </div>`;
-
-    els.content.insertAdjacentHTML("beforeend", `
-      <div class="drawer-overlay" id="memberDrawer">
-        <aside class="drawer">
-          <header class="drawer-head">
-            <div>
-              <div style="font-size:16px;font-weight:800;">${escapeHtml(m.name)}</div>
-              <div class="id-cell" style="margin-top:2px;">${escapeHtml(m.memberId)}</div>
-            </div>
-            <button class="cd-close" id="drawerClose" aria-label="Close">×</button>
-          </header>
-          <div class="drawer-body">
-            <div class="drawer-tabs">
-              <button class="dtab active" data-dtab="profile">Profile</button>
-              <button class="dtab" data-dtab="payment">Payment</button>
-              <button class="dtab" data-dtab="attendance">Attendance &amp; Scores</button>
-            </div>
-            <div id="drawerPane"></div>
-          </div>
-        </aside>
-      </div>
-    `);
+    const row = (label, value, href, icon) =>
+      '<div class="ios-row"><span class="k">' + escapeHtml(label) + '</span><span class="v">' +
+      (icon ? '<img class="fb-badge" src="' + icon + '" alt="" /> ' : "") +
+      (href ? '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener">' + escapeHtml(value || "—") + '</a>' : escapeHtml(value || "—")) +
+      '</span></div>';
+    const group = (label, html) =>
+      (html ? '<div class="ios-label">' + escapeHtml(label) + '</div><div class="ios-group">' + html + '</div>' : "");
 
     const panes = {
-      profile: () => `
-        ${info("Email", m.email || prof.programEmail)}
-        ${info("Phone", m.phone || prof.phone)}
-        ${info("WhatsApp", m.whatsapp || prof.whatsapp)}
-        ${info("Address", m.address || prof.address || "")}
-        ${info("Program email", m.email || prof.programEmail)}
-        ${info("Course mail", m.courseMail || m.email || "")}
-        ${info("Medha login email", m.medhaEmail || prof.medhaEmail)}
-        ${info("Plan", m.plan || prof.plan)}
-        ${info("Tag", m.tag || prof.tag)}
-        ${info("Team category", m.team || prof.team)}
-        ${info("FB profile", m.facebook || prof.fbProfile, (m.facebook || prof.fbProfile || "").match(/^https?:\/\//) ? (prof.fbProfile || m.facebook) : "", "assets/img/facebook-icon.png")}
-        ${info("Page link", prof.pageLink, prof.pageLink)}
-        ${info("Transaction ID", m.tranId || m.transactionId || m.tran_id || "")}
-        ${info("Mail status", m.status || "Not set")}
-        ${info("Last sent", m.sentAt ? stamp(m.sentAt) : "Not sent yet")}`,
-      payment: () => `
-        ${info("Amount", (prof.amount || m.amount) ? "৳" + (prof.amount || m.amount) : "—")}
-        ${info("Payment status", prof.paymentStatus || m.paymentStatus)}
-        ${info("Payment date", prof.paymentDate || m.paymentDate)}
-        ${info("Payment channel", prof.paymentChannel || m.paymentChannel)}
-        ${info("Transaction ID", m.tranId || m.transactionId || m.tran_id || "")}
-        ${info("Due", prof.due)}
-        ${info("July_SF", prof.julySF)}
-        ${info("Aug_SF", prof.augSF)}
-        ${info("Sep_SF", prof.sepSF)}
-        ${info("Oct_SF", prof.octSF)}`,
-      attendance: () => `
-        ${info("Punctual", track.punctualCount || "0")}
-        ${info("Late", track.lateCount || "0")}
-        ${info("Absent", track.absentCount || "0")}
-        ${info("Attendance %", track.attendancePct || "—")}
-        ${info("Remarks", track.remarks || "—")}
-        ${info("Attendance (10)", track.attendance10 || "—")}
-        ${info("Assignment (20)", track.assignment20 || "—")}
-        ${info("Workshop (20)", track.workshop20 || "—")}
-        ${info("Email & Feedback (5)", track.emailFeedback5 || "—")}
-        ${info("Monthly Exam (30)", track.monthlyExam30 || "—")}
-        ${info("Professional Behaviour (10)", track.professional10 || "—")}
-        ${info("Payment Compliance (5)", track.paymentCompliance5 || "—")}
-        ${info("Total (100)", track.total100 || "—")}
-        ${info("Grade", track.grade || "—")}
-        ${info("Result card", track.resultCard || "—")}`,
+      profile: () =>
+        group("Contact",
+          row("Email", m.email || prof.programEmail) +
+          row("Phone", m.phone || prof.phone) +
+          row("WhatsApp", m.whatsapp || prof.whatsapp) +
+          row("Address", m.address || prof.address || "")) +
+        group("Accounts",
+          row("Program email", m.email || prof.programEmail) +
+          row("Course mail", m.courseMail || m.email || "") +
+          row("Medha login email", m.medhaEmail || prof.medhaEmail) +
+          row("Plan", m.plan || prof.plan) +
+          row("Tag", m.tag || prof.tag) +
+          row("Team category", m.team || prof.team)) +
+        group("Social",
+          row("FB profile", m.facebook || prof.fbProfile, (m.facebook || prof.fbProfile || "").match(/^https?:\/\//) ? (prof.fbProfile || m.facebook) : "", "assets/img/facebook-icon.png") +
+          row("Page link", prof.pageLink, prof.pageLink)) +
+        group("Status",
+          row("Transaction ID", m.tranId || m.transactionId || m.tran_id || "") +
+          row("Mail status", m.status || "Not set") +
+          row("Last sent", m.sentAt ? stamp(m.sentAt) : "Not sent yet")),
+      payment: () =>
+        group("Payment",
+          row("Amount", (prof.amount || m.amount) ? "৳" + (prof.amount || m.amount) : "—") +
+          row("Payment status", prof.paymentStatus || m.paymentStatus) +
+          row("Payment date", prof.paymentDate || m.paymentDate) +
+          row("Payment channel", prof.paymentChannel || m.paymentChannel) +
+          row("Transaction ID", m.tranId || m.transactionId || m.tran_id || "") +
+          row("Due", prof.due)) +
+        group("Monthly",
+          row("July_SF", prof.julySF) + row("Aug_SF", prof.augSF) +
+          row("Sep_SF", prof.sepSF) + row("Oct_SF", prof.octSF)),
+      attendance: () =>
+        group("Attendance",
+          row("Punctual", track.punctualCount || "0") +
+          row("Late", track.lateCount || "0") +
+          row("Absent", track.absentCount || "0") +
+          row("Attendance %", track.attendancePct || "—") +
+          row("Remarks", track.remarks || "—")) +
+        group("Scores",
+          row("Attendance (10)", track.attendance10 || "—") +
+          row("Assignment (20)", track.assignment20 || "—") +
+          row("Workshop (20)", track.workshop20 || "—") +
+          row("Email & Feedback (5)", track.emailFeedback5 || "—") +
+          row("Monthly Exam (30)", track.monthlyExam30 || "—") +
+          row("Professional Behaviour (10)", track.professional10 || "—") +
+          row("Payment Compliance (5)", track.paymentCompliance5 || "—")) +
+        group("Result",
+          row("Total (100)", track.total100 || "—") +
+          row("Grade", track.grade || "—") +
+          row("Result card", track.resultCard || "—")),
     };
 
-    const pane = document.getElementById("drawerPane");
-    const paintAtt = () => {
-      track = findTrack(state.tracker || []);
-      pane.innerHTML = panes.attendance();
-    };
+    let sheet = null;
     const ensureTrackerThen = async () => {
-      pane.innerHTML = "<div style=\"padding:16px;color:#64748b;font-size:13px;\">Loading October Tracker…</div>";
+      if (sheet) sheet.setBody('<div style="padding:16px;color:#64748b;font-size:13px;">Loading October Tracker…</div>');
       try {
         const month = state.monthTab || "October Tracker";
         state.tracker = (await Api.getNcmTracker(month, true)) || [];
@@ -1601,33 +1642,30 @@ const App = (() => {
         console.warn(e);
         state.tracker = state.tracker || [];
       }
-      paintAtt();
+      track = findTrack(state.tracker || []);
+      if (sheet) sheet.setBody(panes.attendance());
     };
-    pane.innerHTML = panes.profile();
-    /* remember the open tab so a repaint can bring the drawer back as it was */
-    const activeTab = state.openDrawerTab || "profile";
-    if (activeTab !== "profile") {
-      const pill = document.querySelector(`.dtab[data-dtab="${activeTab}"]`);
-      if (pill) {
-        document.querySelectorAll(".dtab").forEach(x => x.classList.remove("active"));
-        pill.classList.add("active");
-        if (activeTab === "attendance") ensureTrackerThen();
-        else pane.innerHTML = panes[activeTab]();
-      }
-    }
-    document.querySelectorAll(".dtab").forEach(t => t.addEventListener("click", () => {
-      state.openDrawerTab = t.dataset.dtab;
-      document.querySelectorAll(".dtab").forEach(x => x.classList.remove("active"));
-      t.classList.add("active");
-      if (t.dataset.dtab === "attendance") ensureTrackerThen();
-      else pane.innerHTML = panes[t.dataset.dtab]();
-    }));
-    document.getElementById("drawerClose").addEventListener("click", closeMemberDrawer);
-    document.getElementById("memberDrawer").addEventListener("click", (e) => {
-      if (e.target.id === "memberDrawer") closeMemberDrawer();
-    });
-  };
 
+    /* remember the open tab so a repaint can bring the sheet back as it was */
+    const activeTab = state.openDrawerTab || "profile";
+    sheet = IosSheet.open({
+      id: "memberSheet",
+      title: m.name || "—",
+      sub: m.memberId || "",
+      tabs: [
+        { id: "profile", label: "Profile" },
+        { id: "payment", label: "Payment" },
+        { id: "attendance", label: "Attendance & Scores" }
+      ],
+      activeTab: activeTab,
+      render: (tab) => (panes[tab] ? panes[tab]() : ""),
+      onTab: (tab) => {
+        state.openDrawerTab = tab;
+        if (tab === "attendance") ensureTrackerThen();
+      }
+    });
+    if (activeTab === "attendance") ensureTrackerThen();
+  };
   /* Bring the open drawer back after a repaint — the page is rebuilt, so the
      drawer node is gone and the fresh profile fields have to be re-shown. */
   const refreshOpenDrawer = () => {
@@ -1637,8 +1675,10 @@ const App = (() => {
 
   const closeMemberDrawer = () => {
     state.openMember = null;
-    const d = document.getElementById("memberDrawer");
+    const d = document.getElementById("memberSheet");
     if (d) d.remove();
+    const sc = document.getElementById("memberSheetScrim");
+    if (sc) sc.remove();
   };
 
 
@@ -1821,109 +1861,91 @@ const App = (() => {
   const openSurveyDrawer = (key) => {
     const r = (state.surveyRows || []).find(x => x.__key === key);
     if (!r) return;
-    const info = (label, value, href) => `<div style="padding:8px 0;border-bottom:1px solid var(--border);">
-      <div style="font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--text-dim);">${escapeHtml(label)}</div>
-      <div style="font-size:13.5px;color:var(--text);margin-top:2px;word-break:break-word;">${href
-        ? '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener" style="color:var(--primary);font-weight:600;">' + escapeHtml(value || "—") + '</a>'
-        : escapeHtml(value || "—")}</div>
-    </div>`;
 
-    const phaseBlock = (p) => {
-      if (!p) return "";
-      const items = (p.items || []).map(it => `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);">
-        <span style="font-size:13px;color:var(--text);">${escapeHtml(it.label)}</span>${surveyChip(it.value)}
-      </div>`).join("");
-      const reasons = (p.reasons || []).map(x => `<div style="padding:8px 10px;margin-top:8px;border-radius:9px;background:#fff7ed;border:1px solid #fed7aa;font-size:12.5px;color:#7c2d12;">
-        <b>${escapeHtml(x.label || "Reason")}${x.status ? " (" + escapeHtml(x.status) + ")" : ""}</b><br>${escapeHtml(x.text)}
-      </div>`).join("");
-      const files = (p.files || []).map(f => `<a href="${escapeHtml(f.url)}" target="_blank" rel="noopener" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--primary);font-weight:600;">
-        <span>📎 ${escapeHtml(f.name || "Work file")}</span><span style="color:var(--text-muted);font-weight:500;">${escapeHtml(f.size || "")}</span>
-      </a>`).join("");
-      const links = (p.links || []).map(l => `<a href="${escapeHtml(l.url)}" target="_blank" rel="noopener" style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;color:var(--primary);font-weight:600;">
-        <span>🔗 ${escapeHtml(l.url.length > 40 ? l.url.slice(0, 40) + "…" : l.url)}</span><span style="color:var(--text-muted);font-weight:500;">${escapeHtml(l.access || "")}</span>
-      </a>`).join("");
-      return `<div style="margin-top:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
-          <div style="font-size:12.5px;font-weight:800;color:var(--text);">${escapeHtml(p.title)}</div>
-          <div style="font-size:12px;font-weight:800;color:var(--text-muted);">${Number(p.pct) || 0}%</div>
-        </div>
-        <div class="progress" style="margin:6px 0 4px;"><div class="progress-bar" style="width:${Math.min(100, Number(p.pct) || 0)}%;"></div></div>
-        ${items}${reasons}${files}${links}
-        ${p.note ? '<div style="margin-top:8px;font-size:12.5px;color:var(--text-muted);"><b>Note:</b> ' + escapeHtml(p.note) + '</div>' : ""}
-      </div>`;
+    const row = (label, value, href) =>
+      '<div class="ios-row"><span class="k">' + escapeHtml(label) + '</span><span class="v">' +
+      (href ? '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener">' + escapeHtml(value || "—") + '</a>' : escapeHtml(value || "—")) +
+      '</span></div>';
+    const group = (label, html) =>
+      (html ? '<div class="ios-label">' + escapeHtml(label) + '</div><div class="ios-group">' + html + '</div>' : "");
+    const pill = (value) => {
+      const v = String(value || "").trim();
+      if (!v) return '<span class="ios-pill grey">—</span>';
+      const tone = v === "Yes" ? "green" : (v === "Partially" ? "amber" : "red");
+      return '<span class="ios-pill ' + tone + '">' + escapeHtml(v) + '</span>';
+    };
+    const benPill = (st) => {
+      const s = String(st || "").trim();
+      if (!s) return '<span class="ios-pill grey">—</span>';
+      const tone = s === "Yes" ? "green" : (s === "Partial" ? "amber" : "red");
+      return '<span class="ios-pill ' + tone + '">' + escapeHtml(s) + '</span>';
     };
 
-    const benefits = (r.benefits || []).map(b => `<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);">
-      <span style="font-size:12.5px;color:var(--text);">${escapeHtml(b.label)}<div style="font-size:11px;color:var(--text-dim);font-weight:600;">${escapeHtml(b.tag)}</div></span>
-      <span style="white-space:nowrap;">${surveyBenChip(b.state)}<div style="font-size:11px;color:var(--text-muted);text-align:right;">${escapeHtml(b.value)}</div></span>
-    </div>`).join("");
+    const phaseGroup = (p) => {
+      if (!p) return "";
+      const items = (p.items || []).map(it =>
+        '<div class="ios-item"><span class="n">' + escapeHtml(it.label) + '</span>' + pill(it.value) + '</div>').join("");
+      const reasons = (p.reasons || []).map(x =>
+        '<div class="ios-note"><b>' + escapeHtml(x.label || "Reason") + (x.status ? " (" + escapeHtml(x.status) + ")" : "") + '</b><br>' + escapeHtml(x.text) + '</div>').join("");
+      const files = (p.files || []).map(f =>
+        '<a class="ios-row" href="' + escapeHtml(f.url) + '" target="_blank" rel="noopener"><span class="k">Work file</span>' +
+        '<span class="v">' + escapeHtml(f.name || "file") + (f.size ? ' <span class="r">' + escapeHtml(f.size) + '</span>' : "") + '</span></a>').join("");
+      const links = (p.links || []).map(l =>
+        '<a class="ios-row" href="' + escapeHtml(l.url) + '" target="_blank" rel="noopener"><span class="k">Drive link</span>' +
+        '<span class="v">' + escapeHtml(l.url.length > 42 ? l.url.slice(0, 42) + "…" : l.url) + (l.access ? ' <span class="r">' + escapeHtml(l.access) + '</span>' : "") + '</span></a>').join("");
+      const pct = Math.min(100, Number(p.pct) || 0);
+      return '<div class="ios-phase">' +
+        '<div class="ios-phase-top"><span class="n">' + escapeHtml(p.title) + '</span><span class="p">' + pct + '%</span></div>' +
+        '<div class="ios-track"><div class="ios-fill" style="width:' + pct + '%"></div></div>' +
+        items + reasons + files + links +
+        (p.note ? '<div class="ios-note purple"><b>Note:</b> ' + escapeHtml(p.note) + '</div>' : "") +
+        '</div>';
+    };
 
-    const benReasons = (r.benefitReasons || []).map(x => `<div style="padding:8px 10px;margin-top:8px;border-radius:9px;background:#fff7ed;border:1px solid #fed7aa;font-size:12.5px;color:#7c2d12;">
-      <b>${escapeHtml(x.key || "Benefit")}</b><br>${escapeHtml(x.text)}
-    </div>`).join("");
+    const benefits = (r.benefits || []).map(b =>
+      '<div class="ios-row"><span class="k">' + escapeHtml(b.label) + '<span class="r">' + escapeHtml(b.value) + '</span></span><span class="v">' + benPill(b.state) + '</span></div>').join("");
+    const benReasons = (r.benefitReasons || []).map(x =>
+      '<div class="ios-note"><b>' + escapeHtml(x.key || "Benefit") + '</b><br>' + escapeHtml(x.text) + '</div>').join("");
 
-    els.content.insertAdjacentHTML("beforeend", `<div class="drawer-overlay" id="surveyDrawer">
-      <aside class="drawer">
-        <header class="drawer-head">
-          <div>
-            <div style="font-size:16px;font-weight:800;">${escapeHtml(r.name || "—")}</div>
-            <div class="id-cell" style="margin-top:2px;">${escapeHtml(r.ncmId || "")}</div>
-          </div>
-          <button class="cd-close" id="surveyDrawerClose" aria-label="Close">×</button>
-        </header>
-        <div class="drawer-body">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 4px;">
-            <span class="chip"><span class="chip-dot" style="background:${/P1|Part-?1/i.test(r.program || "") ? "#2563eb" : "#f59e0b"};"></span>${escapeHtml(r.program || "—")}</span>
-            <span class="chip sent"><span class="chip-dot"></span>Overall ${Number(r.overallPct) || 0}%</span>
-            ${r.language ? '<span class="chip empty"><span class="chip-dot"></span>' + escapeHtml(r.language) + '</span>' : ""}
-            ${r.emailStatus ? '<span class="chip ' + (/sent/i.test(r.emailStatus) ? "sent" : "pending") + '"><span class="chip-dot"></span>Mail ' + escapeHtml(r.emailStatus) + '</span>' : ""}
-          </div>
+    const body =
+      group("Personal",
+        row("Gender", r.gender) +
+        row("Course mail", r.courseEmail, r.courseEmail ? "mailto:" + r.courseEmail : "") +
+        row("Medha access mail", r.medhaEmail, r.medhaEmail ? "mailto:" + r.medhaEmail : "") +
+        row("Mobile", r.mobile) +
+        row("WhatsApp", r.whatsapp) +
+        row("Address", [r.roadHouse, r.villageArea, r.thanaUpazila, r.district].filter(Boolean).join(", "))) +
+      group("Business",
+        row("Facebook", r.facebook, r.facebook) +
+        row("Facebook page", r.facebookPage, r.facebookPage) +
+        row("Business / brand", r.business) +
+        row("Domain", r.domain, r.domain) +
+        row("Niche", r.niche) +
+        row("Product / service", r.product)) +
+      group("Phases",
+        phaseGroup(r.phases && r.phases.p1) + phaseGroup(r.phases && r.phases.p2) +
+        phaseGroup(r.phases && r.phases.p3) + phaseGroup(r.phases && r.phases.p4)) +
+      group("Benefits received", benefits || row("—", "No benefit answers")) +
+      group("Notes",
+        row("Self rating", r.rating) + row("Biggest challenge", r.challenge) +
+        row("How solved", r.solution) +
+        (r.pdfUrl ? row("Member PDF", r.pdfName || "Download", r.pdfUrl) : "")) +
+      benReasons +
+      (r.adminNotes ? '<div class="ios-note purple" style="margin-top:12px"><b>Admin note:</b> ' + escapeHtml(r.adminNotes) + '</div>' : "") +
+      (r.emailError ? '<div class="ios-note red" style="margin-top:8px"><b>Mail error:</b> ' + escapeHtml(r.emailError) + '</div>' : "");
 
-          <div style="margin-top:10px;">
-            ${info("Gender", r.gender)}
-            ${info("Course mail", r.courseEmail, r.courseEmail ? "mailto:" + r.courseEmail : "")}
-            ${info("Medha access mail", r.medhaEmail, r.medhaEmail ? "mailto:" + r.medhaEmail : "")}
-            ${info("Mobile", r.mobile)}
-            ${info("WhatsApp", r.whatsapp)}
-            ${info("Address", [r.roadHouse, r.villageArea, r.thanaUpazila, r.district].filter(Boolean).join(", "))}
-            ${info("Facebook", r.facebook, r.facebook)}
-            ${info("Facebook page", r.facebookPage, r.facebookPage)}
-            ${info("Business / brand", r.business)}
-            ${info("Domain", r.domain, r.domain)}
-            ${info("Niche", r.niche)}
-            ${info("Product / service", r.product)}
-            ${info("Self rating", r.rating)}
-            ${info("Biggest challenge", r.challenge)}
-            ${info("How solved", r.solution)}
-            ${r.pdfUrl ? info("Member PDF", r.pdfName || "Download", r.pdfUrl) : ""}
-          </div>
-
-          ${phaseBlock(r.phases && r.phases.p1)}
-          ${phaseBlock(r.phases && r.phases.p2)}
-          ${phaseBlock(r.phases && r.phases.p3)}
-          ${phaseBlock(r.phases && r.phases.p4)}
-
-          <div style="margin-top:20px;">
-            <div style="font-size:12.5px;font-weight:800;color:var(--text);">Benefits received</div>
-            ${benefits || '<div style="font-size:12.5px;color:var(--text-muted);padding:8px 0;">No benefit answers</div>'}
-            ${benReasons}
-          </div>
-
-          ${r.adminNotes ? '<div style="margin-top:16px;padding:10px 12px;border-radius:9px;background:#f5f3ff;border:1px solid #e9e5ff;font-size:12.5px;color:#4c1d95;"><b>Admin note:</b> ' + escapeHtml(r.adminNotes) + '</div>' : ""}
-          ${r.emailError ? '<div style="margin-top:10px;padding:10px 12px;border-radius:9px;background:#fef2f2;border:1px solid #fecaca;font-size:12.5px;color:#7f1d1d;"><b>Mail error:</b> ' + escapeHtml(r.emailError) + '</div>' : ""}
-        </div>
-      </aside>
-    </div>`);
-
-    const overlay = document.getElementById("surveyDrawer");
-    const close = () => { if (overlay) overlay.remove(); };
-    document.getElementById("surveyDrawerClose")?.addEventListener("click", close);
-    overlay?.addEventListener("click", (e) => { if (e.target === overlay) close(); });
-    document.addEventListener("keydown", function onKey(e) {
-      if (e.key === "Escape") { close(); document.removeEventListener("keydown", onKey); }
+    IosSheet.open({
+      id: "surveySheet",
+      title: r.name || "—",
+      sub: r.ncmId || "",
+      pills:
+        '<span class="ios-pill">' + escapeHtml(r.program || "—") + '</span>' +
+        '<span class="ios-pill green">Overall ' + (Number(r.overallPct) || 0) + '%</span>' +
+        (r.language ? '<span class="ios-pill grey">' + escapeHtml(r.language) + '</span>' : "") +
+        (r.emailStatus ? '<span class="ios-pill ' + (/sent/i.test(r.emailStatus) ? "green" : "amber") + '">Mail ' + escapeHtml(r.emailStatus) + '</span>' : ""),
+      render: () => body
     });
   };
-
   /* ================= AGREEMENTS (participation agreement register) ================= */
   const AGREEMENT_STATUSES = ["Pending", "Signed", "Declined", "Not required"];
 
