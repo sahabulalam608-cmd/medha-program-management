@@ -1038,6 +1038,12 @@ const App = (() => {
     /* a page that was removed from the sidebar cannot be opened */
     if (isPageHidden(view)) view = "overview";
     const changed = state.view !== view;
+    if (changed) {
+      /* the detail sheet belongs to the view it was opened from */
+      try { IosSheet.closeAll(); } catch (e) {}
+      state.openMember = null;
+      state.openDrawerTab = null;
+    }
     const prevView = state.view;
     if (changed) {
       /* save Program Mail draft before leaving */
@@ -1309,6 +1315,35 @@ const App = (() => {
     `;
   };
 
+  /* A phone or WhatsApp number can be written in many ways (018..., +880...,
+     880..., 966500516631). Compare them by their digits so that any format
+     finds the member. */
+  const numCore = (v) => {
+    let d = String(v == null ? "" : v).replace(/\D/g, "");
+    if (d.indexOf("880") === 0) d = d.slice(3);
+    d = d.replace(/^0+/, "");
+    return d;
+  };
+  const numHit = (q, list) => {
+    const qd = numCore(q);
+    if (qd.length < 6) return false;
+    return (list || []).some(v => {
+      const c = numCore(v);
+      return c.length >= 6 && c === qd;
+    });
+  };
+  const phoneLink = (v) => {
+    const d = String(v || "").replace(/\D/g, "");
+    return d ? "tel:" + d : "";
+  };
+  const waLink = (v) => {
+    let d = String(v || "").replace(/\D/g, "");
+    if (!d) return "";
+    if (d.indexOf("880") === 0) d = d.slice(3);
+    else if (d.charAt(0) === "0") d = d.slice(1);
+    return "https://wa.me/880" + d;
+  };
+
   const renderMembers = (data, head) => {
     const all = data._all;
     window.__mpmAll = all;
@@ -1360,9 +1395,6 @@ const App = (() => {
           </table>
         </div>
       </div>
-      <p style="margin-top:10px;font-size:12px;color:var(--text-muted);">
-        💡 Click any row for the full profile. The site is a mirror of your Google Sheet — changes there show up here within 30 seconds, or instantly via ↻ Refresh.
-      </p>
     `;
 
     const renderRows = () => {
@@ -1383,7 +1415,8 @@ const App = (() => {
         if (f === "paid" && !/full/i.test(payStatus)) return false;
         if (f === "due" && payStatus) return false;
         if (!q) return true;
-        const hay = (m.name + " " + m.email + " " + m.memberId + " " + (prof.phone || m.phone || "") + " " + (prof.team || m.team || "") + " " + (prof.plan || m.plan || "")).toLowerCase();
+        if (numHit(q, [prof.whatsapp, m.whatsapp, prof.phone, m.phone])) return true;
+        const hay = (m.name + " " + m.email + " " + m.memberId + " " + (prof.phone || m.phone || "") + " " + (prof.whatsapp || m.whatsapp || "") + " " + (prof.team || m.team || "") + " " + (prof.plan || m.plan || "")).toLowerCase();
         return hay.includes(q);
       });
 
@@ -1486,6 +1519,10 @@ const App = (() => {
   /* --- iOS style sheet: member and survey details open in a centred sheet
      (a bottom sheet on a phone) instead of the old side drawer --- */
   const IosSheet = {
+    closeAll: () => {
+      document.querySelectorAll(".ios-sheet").forEach(s => s.remove());
+      document.querySelectorAll(".ios-scrim").forEach(s => s.remove());
+    },
     open(opts) {
       const id = opts.id || "iosSheet";
       const old = document.getElementById(id);
@@ -1583,8 +1620,8 @@ const App = (() => {
       profile: () =>
         group("Contact",
           row("Email", m.email || prof.programEmail) +
-          row("Phone", m.phone || prof.phone) +
-          row("WhatsApp", m.whatsapp || prof.whatsapp) +
+          row("Phone", m.phone || prof.phone, phoneLink(m.phone || prof.phone)) +
+          row("WhatsApp", m.whatsapp || prof.whatsapp, waLink(m.whatsapp || prof.whatsapp)) +
           row("Address", m.address || prof.address || "")) +
         group("Accounts",
           row("Program email", m.email || prof.programEmail) +
@@ -1631,6 +1668,13 @@ const App = (() => {
           row("Grade", track.grade || "—") +
           row("Result card", track.resultCard || "—")),
     };
+
+    /* the profile fields (phone, WhatsApp, address) live in the Batch-01 Master
+       File - if it is not loaded yet, ask for it now; the sheet fills itself
+       in when it lands. */
+    if (!(state.master && state.master.length)) {
+      try { Api.getNcmMaster().then(m => { state.master = m; refreshOpenDrawer(); }).catch(() => {}); } catch (e) {}
+    }
 
     let sheet = null;
     const ensureTrackerThen = async () => {
@@ -1954,6 +1998,12 @@ const App = (() => {
     const rows = res.rows || [];
     const connected = res.connected;
 
+    /* the phone / WhatsApp live in the master file - join it for the search */
+    const agrMasterById = {};
+    (state.master || []).forEach(m => { agrMasterById[m.memberId] = m; });
+    if (!(state.master && state.master.length)) {
+      try { Api.getNcmMaster().then(m => { state.master = m; renderAgreements(data, head); }).catch(() => {}); } catch (e) {}
+    }
     const signed = rows.filter(r => (r.status || "").toLowerCase() === "signed").length;
     const pending = rows.filter(r => (r.status || "").toLowerCase() === "pending").length;
     const declined = rows.filter(r => (r.status || "").toLowerCase() === "declined").length;
@@ -2060,7 +2110,9 @@ const App = (() => {
         if (st !== "all" && (r.status || "") !== st) return false;
         if (bt !== "all" && (r.batch || "") !== bt) return false;
         if (!q) return true;
-        return (r.name + " " + r.memberId + " " + (r.notes || "") + " " + (r.link || "")).toLowerCase().includes(q);
+        const prof = agrMasterById[r.memberId] || {};
+        if (numHit(q, [prof.whatsapp, prof.phone, r.whatsapp, r.phone])) return true;
+        return (r.name + " " + r.memberId + " " + (r.notes || "") + " " + (r.link || "") + " " + (prof.phone || "") + " " + (prof.whatsapp || "")).toLowerCase().includes(q);
       });
       document.getElementById("agCount").textContent = `${list.length} of ${rows.length} agreements`;
 
@@ -2863,7 +2915,8 @@ const App = (() => {
         const st = /full/i.test(x.paymentStatus || "") ? "full" : (x.paymentStatus ? "partial" : "none");
         if (f !== "all" && st !== f) return false;
         if (!q) return true;
-        return (x.name + " " + x.memberId + " " + x.phone + " " + x.team + " " + x.plan).toLowerCase().includes(q);
+        if (numHit(q, [x.whatsapp, x.phone])) return true;
+        return (x.name + " " + x.memberId + " " + (x.phone || "") + " " + (x.whatsapp || "") + " " + (x.team || "") + " " + (x.plan || "")).toLowerCase().includes(q);
       });
       document.getElementById("payCount").textContent = `${rows.length} of ${m.length} records`;
       document.getElementById("payBody").innerHTML = rows.map((x, i) => {
@@ -5355,7 +5408,8 @@ const App = (() => {
       const to = document.getElementById("pmDateTo")?.value;
 
       const rows = members.filter(m => {
-        if (q && !(m.name + " " + m.email + " " + m.memberId).toLowerCase().includes(q)) return false;
+        if (q && !numHit(q, [m.whatsapp, m.phone]) &&
+            !(m.name + " " + m.email + " " + m.memberId + " " + (m.phone || "") + " " + (m.whatsapp || "")).toLowerCase().includes(q)) return false;
         const isSent = m.status.toLowerCase() === "sent";
         if (filter === "sent" && !isSent) return false;
         if (filter === "not_sent" && isSent) return false;
