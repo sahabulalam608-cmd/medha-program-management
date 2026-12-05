@@ -1702,7 +1702,7 @@ const App = (() => {
 
     els.content.innerHTML = `${head("Assessment survey", "What the members filled in themselves — progress, benefits and evidence")}
 
-      <div class="stats">
+      <div class="stats survey-stats">
         <div class="stat"><div><div class="stat-label">Submitted</div><div class="stat-value">${rows.length}</div><div class="stat-meta">${escapeHtml((res.tabs || []).join(" · "))}</div></div><span class="stat-ico purple">📝</span></div>
         <div class="stat"><div><div class="stat-label">NCM Part 1</div><div class="stat-value">${p1}</div><div class="stat-meta">of ${rows.length}</div></div><span class="stat-ico" style="background:#dbeafe;color:#1d4ed8;">1️⃣</span></div>
         <div class="stat"><div><div class="stat-label">NCM Part 2</div><div class="stat-value">${p2}</div><div class="stat-meta">of ${rows.length}</div></div><span class="stat-ico" style="background:#fef3c7;color:#b45309;">2️⃣</span></div>
@@ -1748,10 +1748,7 @@ const App = (() => {
             <tbody id="surBody"></tbody>
           </table>
         </div>
-      </div>
-      <p style="margin-top:10px;font-size:12px;color:var(--text-muted);">
-        💡 Read-only mirror of the “Assessment Survey”, “NCM Part-1” and “NCM Part-2” tabs. Click any row for the full answer, reasons, files and links.
-      </p>`;
+      </div>`;
 
     const paint = () => {
       const q = (document.getElementById("surSearch")?.value || "").trim().toLowerCase();
