@@ -606,6 +606,36 @@ body:not(.logged-in) .ws-signout { display: none; }
   gap: 14px;
   margin-bottom: 22px;
 }
+/* the Survey page has five cards - keep them on one line on a wide screen */
+.stats.survey-stats {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.stats.survey-stats .stat {
+  padding: 14px 16px;
+  gap: 10px;
+  min-width: 0;
+}
+.stats.survey-stats .stat > div {
+  min-width: 0;
+  flex: 1;
+}
+.stats.survey-stats .stat-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.stats.survey-stats .stat-ico svg { width: 18px; height: 18px; }
+.stats.survey-stats .stat-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 1180px) {
+  .stats.survey-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .stats.survey-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .stat {
   background: #fff;
   border: 1px solid var(--border);

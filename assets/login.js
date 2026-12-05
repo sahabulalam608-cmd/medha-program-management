@@ -8,6 +8,8 @@ const AUTH_USERS = [
   { username: "ota", password: "ota2026", name: "OTA Team" },
 ];
 const SESSION_KEY = "mpm.session";
+/* when the tab was last hidden — tells a browser restart from a normal reload */
+const HIDDEN_AT_KEY = "mpm.hiddenAt";
 /* The site sign-in can be remembered in this browser. The vault code (2026)
    is never written anywhere — it is not stored, not cached, never asked for. */
 const REMEMBER_KEY = "mpm.remember";
@@ -32,6 +34,22 @@ const Login = (() => {
 
     /* purge old persistent sessions so a closed browser never stays logged in */
     try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+
+    /* Chrome can restore a closed tab with its sessionStorage still in place —
+       that would leave the portal open on a shared computer. If the page was
+       gone for more than a moment, drop the session and ask to sign in again.
+       A normal reload (page back in under 20 seconds) keeps the session. */
+    try {
+      const hiddenAt = Number(sessionStorage.getItem(HIDDEN_AT_KEY) || 0);
+      if (hiddenAt && (Date.now() - hiddenAt) > 20000) {
+        sessionStorage.removeItem(SESSION_KEY);
+      }
+      sessionStorage.removeItem(HIDDEN_AT_KEY);
+    } catch (e) {}
+    /* remember when the page went away, so we can tell a restart from a reload */
+    window.addEventListener("pagehide", () => {
+      try { sessionStorage.setItem(HIDDEN_AT_KEY, String(Date.now())); } catch (e) {}
+    });
 
     // already signed in? (this tab only — sessionStorage)
     if (readSession()) { grantAccess(readSession(), true); return; }
