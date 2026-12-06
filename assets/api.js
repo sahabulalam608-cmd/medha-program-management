@@ -4476,8 +4476,12 @@ const Api = (() => {
       if (!force) {
         const hit = cache.get(key);
         /* the tracker is a big sheet - keep it for a minute, so switching
-           back to the tab opens at once */
-        if (hit && Date.now() - hit.t < 60000 && hit.v && hit.v.length) return hit.v;
+           back to the tab opens at once (an empty answer is kept only
+           briefly, so a slow sheet is not remembered as "no data") */
+        if (hit && hit.v) {
+          const ttl = hit.v.length ? 60000 : 15000;
+          if (Date.now() - hit.t < ttl) return hit.v;
+        }
         /* a read for this tab is already running — wait for that one
            instead of reading the same sheet a second time */
         if (trackerPending[key]) return trackerPending[key];

@@ -8,7 +8,7 @@
  *    CACHE FIRST, refreshed quietly in the background.
  *  - Google Sheets: always the network, because the data must be live.
  */
-const CACHE = "mpm-v79";
+const CACHE = "mpm-v80";
 const SHELL = [
   "./",
   "./index.html",
