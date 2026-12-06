@@ -107,6 +107,23 @@ const App = (() => {
     setView(boot.view || "overview", { replace: true, sub: boot.sub });
     loadMailBadge();
 
+    /* Warm up the tabs that need the network, so the first click on them
+       opens at once instead of waiting for the backend. */
+    setTimeout(() => {
+      try {
+        Api.getSurveyRows().then(r => {
+          if (r && r.success !== false) { state.surveyData = r; state.surveyAt = Date.now(); }
+        }).catch(() => {});
+      } catch (e) {}
+      try {
+        Api.getAgreements().then(r => { state.agreementData = r; state.agreementAt = Date.now(); }).catch(() => {});
+      } catch (e) {}
+      try {
+        const month = state.monthTab || (Api.NCM_TABS && Api.NCM_TABS.trackers[0]);
+        if (month) Api.getNcmTracker(month).catch(() => {});
+      } catch (e) {}
+    }, 1200);
+
     document.getElementById("sidebarSignOut")?.addEventListener("click", () => {
       if (window.Login && typeof window.Login.logout === "function") window.Login.logout();
       else {
@@ -1766,14 +1783,9 @@ const App = (() => {
   };
   const surveyKey = (r, i) => (r.ncmId || r.courseEmail || "row") + "|" + (r.submittedAt || i);
 
-  const renderSurvey = async (data, head) => {
-    const res = await Api.getSurveyRows();
-    if (!res || res.success === false) {
-      els.content.innerHTML = `<div class="empty-state"><div class="ico">⚠</div>
-        <h3>Couldn't load the survey data</h3>
-        <p>${escapeHtml((res && res.message) || "The backend did not answer.")}</p></div>`;
-      return;
-    }
+  /* Paint the survey rows. Split from the fetch so a tab click can show the
+     rows we already have at once and read the sheet quietly afterwards. */
+  const paintSurvey = (res, head) => {
     const rows = (res.rows || []).map((r, i) => Object.assign({}, r, { __key: surveyKey(r, i) }));
     state.surveyRows = rows;
 
@@ -1880,7 +1892,7 @@ const App = (() => {
       const orig = btn.innerHTML;
       btn.innerHTML = '<span class="spinner"></span> Reading sheet…';
       btn.disabled = true;
-      try { await renderSurvey(data, head); }
+      try { state.surveyData = null; state.surveyAt = 0; await renderSurvey(data, head); }
       finally { if (btn) { btn.innerHTML = orig; btn.disabled = false; } }
     });
     document.getElementById("surExport")?.addEventListener("click", () => {
@@ -1900,6 +1912,36 @@ const App = (() => {
     });
 
     paint();
+  };
+
+  /* Open the Survey page. The rows stay in memory, so every later visit opens
+     at once - the sheet is read again quietly in the background. */
+  const renderSurvey = async (data, head) => {
+    const cached = state.surveyData;
+    if (cached && cached.rows) {
+      paintSurvey(cached, head);
+      const age = Date.now() - (state.surveyAt || 0);
+      if (age > 30000) {
+        state.surveyAt = Date.now();
+        Api.getSurveyRows().then((r) => {
+          if (r && r.success !== false) {
+            state.surveyData = r;
+            state.surveyAt = Date.now();
+          }
+        }).catch(() => {});
+      }
+      return;
+    }
+    const res = await Api.getSurveyRows();
+    if (!res || res.success === false) {
+      els.content.innerHTML = `<div class="empty-state"><div class="ico">⚠</div>
+        <h3>Couldn't load the survey data</h3>
+        <p>${escapeHtml((res && res.message) || "The backend did not answer.")}</p></div>`;
+      return;
+    }
+    state.surveyData = res;
+    state.surveyAt = Date.now();
+    paintSurvey(res, head);
   };
 
   const openSurveyDrawer = (key) => {
@@ -1994,7 +2036,14 @@ const App = (() => {
   const AGREEMENT_STATUSES = ["Pending", "Signed", "Declined", "Not required"];
 
   const renderAgreements = async (data, head) => {
-    const res = await Api.getAgreements();
+    /* the register is kept in memory - a tab click does not wait for the
+       backend; the sheet is read again quietly after 30 seconds */
+    let res = state.agreementData;
+    if (!res || (Date.now() - (state.agreementAt || 0)) > 30000) {
+      res = await Api.getAgreements();
+      state.agreementData = res;
+      state.agreementAt = Date.now();
+    }
     const rows = res.rows || [];
     const connected = res.connected;
 
