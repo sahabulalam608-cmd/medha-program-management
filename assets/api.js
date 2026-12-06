@@ -4416,14 +4416,16 @@ const Api = (() => {
     /** The stored copy — available instantly, no network */
     getNcmMasterCached: () => readMasterCache(),
 
-    getNcmMaster: async () => {
+    getNcmMaster: async (skipStored) => {
       const key = "ncm:master";
       const hit = cache.get(key);
       if (hit && Date.now() - hit.t < CACHE_TTL) return hit.v;
-      /* the browser already has it — hand it over at once, then refresh */
-      const stored = readMasterCache();
+      /* the browser already has it — hand it over at once, then refresh.
+         The refresh must skip the stored copy, otherwise it would call this
+         same function again and again (and never finish). */
+      const stored = skipStored ? null : readMasterCache();
       if (stored && stored.length) {
-        Api.getNcmMaster().then(fresh => {
+        Api.getNcmMaster(true).then(fresh => {
           cache.set(key, { t: Date.now(), v: fresh });
           writeMasterCache(fresh);
         }).catch(() => {});
@@ -4794,7 +4796,7 @@ const Api = (() => {
     getSurveyRows: async () => {
       if (getBackendUrl()) {
         try {
-          const r = await backendCall("getSurveyRows", {}, 45000);
+          const r = await backendCall("getSurveyRows", {}, 15000);
           if (r && r.success !== false) return r;
         } catch (e) { /* backend not ready — the sheet reader takes over */ }
       }
