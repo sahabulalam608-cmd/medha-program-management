@@ -53,6 +53,8 @@ const TRACKER_GROUPS = [
 const Api = (() => {
   const cache = new Map();
   const CACHE_TTL = 3_000;  // 3s memory TTL — localStorage keeps last full snapshot
+  /* reads that are still running, so the same sheet is never read twice */
+  const trackerPending = {};
 
   const getConfig = () => {
     try {
@@ -4473,9 +4475,21 @@ const Api = (() => {
       const key = "ncm:tracker:" + tab;
       if (!force) {
         const hit = cache.get(key);
-        if (hit && Date.now() - hit.t < CACHE_TTL && hit.v && hit.v.length) return hit.v;
+        /* the tracker is a big sheet - keep it for a minute, so switching
+           back to the tab opens at once */
+        if (hit && Date.now() - hit.t < 60000 && hit.v && hit.v.length) return hit.v;
+        /* a read for this tab is already running — wait for that one
+           instead of reading the same sheet a second time */
+        if (trackerPending[key]) return trackerPending[key];
       }
+      const run = Api._readNcmTracker(tab, key);
+      if (!force) trackerPending[key] = run;
+      try { return await run; }
+      finally { if (trackerPending[key] === run) delete trackerPending[key]; }
+    },
 
+    /* the tracker read itself — everybody who asks at the same time shares it */
+    _readNcmTracker: async (tab, key) => {
       const parseTrackerRows = (rows) => (rows || []).map((r, i) => {
         const rec = { _row: i + 1 }; /* gviz index is 0-based from top of tab */
         TRACKER_COLS.forEach((spec, ci) => {
