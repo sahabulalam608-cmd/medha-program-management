@@ -1500,6 +1500,23 @@ body { opacity: 1; transition: opacity .12s ease; }
   box-shadow: 0 4px 14px rgba(91,33,182,.16);
 }
 
+/* === Overview: the Recent activity list folds away === */
+.acc-toggle {
+  width: 32px; height: 32px; border-radius: 50%; flex: none;
+  border: 1px solid var(--border); background: #fff; color: var(--text);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  transition: background .18s ease, border-color .18s ease, color .18s ease,
+              transform .38s cubic-bezier(.32,.72,0,1);
+}
+.acc-toggle:hover { background: var(--primary-bg); border-color: #ddd6fe; }
+.acc-toggle.on { background: var(--primary); border-color: var(--primary); color: #fff; transform: rotate(180deg); }
+.acc-toggle svg { width: 16px; height: 16px; }
+.acc-body {
+  max-height: 0; opacity: 0; overflow: hidden;
+  transition: max-height .42s cubic-bezier(.32,.72,0,1), opacity .28s ease;
+}
+.acc-body.open { max-height: 720px; opacity: 1; }
+
 /* ============ iOS style sheet (member / survey details) ============ */
 .ios-scrim {
   position: fixed; inset: 0; z-index: 120;
