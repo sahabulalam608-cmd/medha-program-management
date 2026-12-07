@@ -1264,14 +1264,17 @@ const App = (() => {
         </div>
       </section>
 
-      <section class="panel">
-        <header class="panel-head">
-          <h2 class="panel-title">Recent activity</h2>
-          <a class="panel-link" href="#" data-view="members">View all →</a>
-          <button class="acc-toggle" id="accToggle" aria-label="Show recent activity" aria-expanded="false">
+      <section class="panel act-panel">
+        <button class="act-btn" id="actBtn" aria-expanded="false" aria-label="Show recent activity">
+          <span class="act-btn-ic">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </span>
+          <span class="act-btn-label">Recent activity</span>
+          ${recent.length ? '<span class="act-btn-badge">' + recent.length + '</span>' : ''}
+          <span class="act-btn-chev">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-        </header>
+          </span>
+        </button>
         <div class="acc-body" id="accBody">
         <div class="activity">
           ${recent.length === 0 ? `<div class="empty-state" style="padding:24px;"><p>No mail activity yet.</p></div>` :
@@ -1282,11 +1285,11 @@ const App = (() => {
                 </div>
                 <div class="act-body">
                   <p class="act-title">${escapeHtml(m.name)} <b style="color:var(--text-muted);font-weight:500;">received program mail</b></p>
-                  <p class="act-sub">
-                    <span>${escapeHtml(m._tab || "")}</span>
-                    <span>${escapeHtml(m.memberId || "")}</span>
-                    <span>${escapeHtml(stamp(m.sentAt))}</span>
-                  </p>
+                </div>
+                <div class="act-meta">
+                  <span>${escapeHtml(m._tab || "")}</span>
+                  <span>${escapeHtml(m.memberId || "")}</span>
+                  <span>${escapeHtml(stamp(m.sentAt))}</span>
                 </div>
                 <span class="act-marker"></span>
               </div>
@@ -1297,14 +1300,14 @@ const App = (() => {
     `;
 
     /* the Recent activity list folds away — the chevron opens and closes it */
-    const accToggle = document.getElementById("accToggle");
+    const actBtn = document.getElementById("actBtn");
     const accBody = document.getElementById("accBody");
-    if (accToggle && accBody) {
-      accToggle.addEventListener("click", () => {
+    if (actBtn && accBody) {
+      actBtn.addEventListener("click", () => {
         const open = accBody.classList.toggle("open");
-        accToggle.classList.toggle("on", open);
-        accToggle.setAttribute("aria-expanded", open ? "true" : "false");
-        accToggle.setAttribute("aria-label", open ? "Hide recent activity" : "Show recent activity");
+        actBtn.classList.toggle("on", open);
+        actBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        actBtn.setAttribute("aria-label", open ? "Hide recent activity" : "Show recent activity");
       });
     }
 
