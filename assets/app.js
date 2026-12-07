@@ -1268,7 +1268,11 @@ const App = (() => {
         <header class="panel-head">
           <h2 class="panel-title">Recent activity</h2>
           <a class="panel-link" href="#" data-view="members">View all →</a>
+          <button class="acc-toggle" id="accToggle" aria-label="Show recent activity" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
         </header>
+        <div class="acc-body" id="accBody">
         <div class="activity">
           ${recent.length === 0 ? `<div class="empty-state" style="padding:24px;"><p>No mail activity yet.</p></div>` :
             recent.map(m => `
@@ -1288,8 +1292,21 @@ const App = (() => {
               </div>
             `).join("")}
         </div>
+        </div>
       </section>
     `;
+
+    /* the Recent activity list folds away — the chevron opens and closes it */
+    const accToggle = document.getElementById("accToggle");
+    const accBody = document.getElementById("accBody");
+    if (accToggle && accBody) {
+      accToggle.addEventListener("click", () => {
+        const open = accBody.classList.toggle("open");
+        accToggle.classList.toggle("on", open);
+        accToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        accToggle.setAttribute("aria-label", open ? "Hide recent activity" : "Show recent activity");
+      });
+    }
 
     els.content.querySelectorAll("[data-view]").forEach(a => {
       a.addEventListener("click", (e) => { e.preventDefault(); setView(a.dataset.view); });
